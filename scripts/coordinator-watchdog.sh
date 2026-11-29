@@ -39,7 +39,9 @@ last_mtime=$(stat -c %Y "$output_file" 2>/dev/null || printf '0')
 total_seconds=$((total_minutes * 60))
 idle_seconds=$((idle_minutes * 60))
 failure_mode=''
-storage_dir="$HOME/.local/share/opencode"
+# Prefer session state; older provisioned opencode keeps it in the parent dir.
+storage_dir="$HOME/.local/share/opencode/storage"
+[[ -d "$storage_dir" ]] || storage_dir="$HOME/.local/share/opencode"
 storage_state() {
   [[ -d "$storage_dir" ]] || { printf 'none\n'; return; }
   { grep -rl --binary-files=text -- "$title" "$storage_dir" 2>/dev/null || true; } | while IFS= read -r f; do stat -c '%n %Y %s' "$f" 2>/dev/null || true; done | LC_ALL=C sort | sha256sum | cut -d' ' -f1
@@ -63,7 +65,9 @@ while kill -0 "$child_pid" 2>/dev/null; do
     opencode_status=124
     break
   fi
-  if ((now - last_growth_time >= idle_seconds)) && ! pgrep -P "$child_pid" >/dev/null 2>&1; then
+  # The always-on Brave MCP server is a direct child of opencode; it is idle infrastructure, not a task subagent.
+  live_children=$(ps -o args= --ppid "$child_pid" 2>/dev/null | grep -v 'brave-search-mcp-server' || true)
+  if ((now - last_growth_time >= idle_seconds)) && [[ -z "$live_children" ]]; then
     failure_mode=zero-progress
     diagnostic=$(printf '::error::coordinator zero-progress after %sm (grace=%sm, model=%s, session=%s, last_output_bytes=%s)\n' "$(((now - start_time) / 60))" "$idle_minutes" "$model" "$title" "$bytes")
     printf '%s\n' "$diagnostic" > "$RUNNER_TEMP/coordinator-diagnostic"

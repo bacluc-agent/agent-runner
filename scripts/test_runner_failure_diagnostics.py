@@ -15,7 +15,9 @@ case "$FAKE_MODE" in
   silent) while :; do :; done ;;
   periodic) for i in {1..4}; do printf 'progress %s\\n' "$i"; sleep 1; done ;;
   child) (sleep 30) & printf '%s\\n' $! > "$FAKE_CHILD_FILE"; wait ;;
-  storage) while :; do mkdir -p "$HOME/.local/share/opencode/log"; printf 'coordinator-run %s\\n' "$RANDOM" >> "$HOME/.local/share/opencode/log/coordinator-run.log"; sleep 1; done ;;
+  partial) printf 'known output bytes\\n'; while :; do :; done ;;
+  mcp-child) bash -c 'exec -a "npm exec @brave/brave-search-mcp-server@2.2.0 --transport stdio" sleep 300' & printf '%s\\n' $! > "$FAKE_CHILD_FILE"; while :; do :; done ;;
+  storage) while :; do mkdir -p "$HOME/.local/share/opencode/storage"; printf 'coordinator-run %s\\n' "$RANDOM" >> "$HOME/.local/share/opencode/storage/coordinator-run.log"; sleep 1; done ;;
 esac
 """
 
@@ -111,6 +113,26 @@ def test_silent_output_is_killed_with_diagnostic(tmp_path):
     assert not _alive(int((tmp_path / "pid").read_text()))
 
 
+def test_partial_output_reports_exact_byte_count(tmp_path):
+    process, output, _, _ = run_block(tmp_path, "partial")
+    combined = process.stdout + process.stderr
+    assert process.returncode == 124
+    assert f"last_output_bytes={len('known output bytes\n')}" in combined
+    assert "failure_mode=zero-progress" in output.read_text()
+
+
+def test_silent_parent_with_mcp_child_is_killed(tmp_path):
+    process, output, elapsed, runner_temp = run_block(tmp_path, "mcp-child", idle=1)
+    combined = process.stdout + process.stderr
+    assert process.returncode == 124
+    assert elapsed < 6
+    assert "failure_mode=zero-progress" in output.read_text()
+    assert combined.count("::error::coordinator zero-progress") == 1
+    assert "::error::coordinator exceeded the" not in combined
+    assert (runner_temp / "coordinator-failure-mode").read_text().strip() == "zero-progress"
+    assert not _alive(int((tmp_path / "child").read_text()))
+
+
 def test_periodic_output_completes_without_kill(tmp_path):
     process, output, _, runner_temp = run_block(tmp_path, "periodic")
     combined = process.stdout + process.stderr
@@ -132,6 +154,7 @@ def test_silent_parent_with_live_child_is_spared(tmp_path):
     assert "failure_mode=timeout" in output.read_text()
     assert "total timeout" in combined
     assert "zero-progress" not in combined
+    assert combined.count("::error::coordinator exceeded the") == 1
     assert not (runner_temp / "coordinator-diagnostic").exists()
     assert not _alive(int((tmp_path / "child").read_text()))
 
@@ -148,9 +171,9 @@ def test_storage_activity_counts_as_progress(tmp_path):
 
 
 def test_storage_scan_survives_file_vanishing_before_stat(tmp_path):
-    storage_dir = tmp_path / ".local" / "share" / "opencode"
-    (storage_dir / "log").mkdir(parents=True)
-    (storage_dir / "log" / "coordinator-run.log").write_text("coordinator-run\n", encoding="utf-8")
+    storage_dir = tmp_path / ".local" / "share" / "opencode" / "storage"
+    storage_dir.mkdir(parents=True)
+    (storage_dir / "coordinator-run.log").write_text("coordinator-run\n", encoding="utf-8")
     process, output, _, _ = run_block(
         tmp_path, "silent", idle=1, stat_fail_prefix=str(storage_dir)
     )
@@ -167,6 +190,19 @@ def test_workflow_wires_failure_mode_and_diagnostic():
     assert 'cat "$RUNNER_TEMP/coordinator-diagnostic"' in workflow
     assert 'NO_OUTPUT_TIMEOUT_MINUTES: ${{ inputs.no_output_timeout_minutes || 15 }}' in workflow
     assert 'bash "$watchdog_script" "$RUNNER_TEMP/coordinator.out" "$COORDINATOR_TIMEOUT" "$NO_OUTPUT_TIMEOUT_MINUTES"' in workflow
+
+
+def test_invalid_timeouts_exit_2(tmp_path):
+    script = tmp_path / "watchdog.sh"
+    script.write_text(watchdog_source(), encoding="utf-8")
+    process = subprocess.run(
+        ["bash", str(script), str(tmp_path / "out"), "0", "2", str(tmp_path / "status"),
+         "coordinator", "model/test", "coordinator-run", "prompt"],
+        capture_output=True, text=True, timeout=5,
+    )
+    assert process.returncode == 2
+    assert "must be positive integers" in process.stderr
+    assert "total=0" in process.stderr
 
 
 def _alive(pid):
