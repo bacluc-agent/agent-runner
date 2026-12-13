@@ -26,6 +26,8 @@ AUTOMATIC CI (`ci.yml` in `bacluc-agent-org/agent-runner`, which runs `./scripts
 
 When you change files under `.github/`, `.opencode/`, or `AGENTS.md`, trigger only the workflow(s) that exercise the changed code path — never all of them — via `gh workflow run <name> --ref <branch>`, poll `gh run list` for the run URL, and link it in the PR description; push-triggered runs (via `paths:` filters) provide automatic coverage for the workflows whose files you touched.
 
+Never add a test that reads `.github/workflows/*.yml` or `action.yml` and asserts contained substrings, line order, or step position; test called script/action behavior instead. Verify workflow-only changes with `gh workflow run <name> --ref <branch>` plus the resulting run URL, and use actionlint for syntax. Such tests break on legitimate restructuring and can stay green while the workflow is broken; delete or replace existing YAML-text tests when touching them.
+
 Agent-written PR descriptions must keep at most 4000 visible characters before any `<details>` fold; remaining detail must be moved into `<details>` folds.
 
 ALL TESTS MUST BE EXECUTED BY THE `scripts/completion-check` SCRIPT WHICH IS EXECUTED BY `ci.yaml` WORKLFOW.
