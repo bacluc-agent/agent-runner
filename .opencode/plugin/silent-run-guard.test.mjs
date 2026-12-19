@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -207,6 +208,40 @@ test("silence past the window writes zero_progress and exits 1", async () => {
   }
 });
 
+test("runtime server hook exits a silent process and writes its fatal marker", () => {
+  const { dir, cleanup } = withTempDir("runtime");
+  try {
+    const moduleURL = new URL("./silent-run-guard.ts", import.meta.url).href;
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import plugin from ${JSON.stringify(moduleURL)}; await plugin.server({}); setTimeout(() => {}, 1000);`,
+      ],
+      {
+        cwd: new URL("..", import.meta.url),
+        env: {
+          ...process.env,
+          MODEL: "opencode/big-pickle",
+          RUNNER_TEMP: dir,
+          OPENCODE_FATAL_STAGE: "coordinator",
+          NO_OUTPUT_TIMEOUT_MINUTES: "0.001",
+        },
+        encoding: "utf8",
+        timeout: 3000,
+      },
+    );
+    assert.equal(result.status, 1, result.stderr);
+    const marker = JSON.parse(readFileSync(markerPath(dir), "utf8"));
+    assert.equal(marker.reason, "zero_progress");
+    assert.equal(marker.model, "opencode/big-pickle");
+    assert.equal(marker.stage, "coordinator");
+  } finally {
+    cleanup();
+  }
+});
+
 test("invalid, zero and negative timeouts disable the guard", async () => {
   for (const value of ["abc", "0", "-5"]) {
     const env = setEnv({
@@ -225,6 +260,18 @@ test("invalid, zero and negative timeouts disable the guard", async () => {
       clock.restore();
       env();
     }
+  }
+});
+
+test("setup without an event subscription uses the server hook without throwing", async () => {
+  const env = setEnv({ NO_OUTPUT_TIMEOUT_MINUTES: "1" });
+  try {
+    const plugin = await loadPlugin("setup-runtime-hook");
+    const dispose = await plugin.setup({});
+    assert.equal(typeof dispose, "function");
+    dispose();
+  } finally {
+    env();
   }
 });
 

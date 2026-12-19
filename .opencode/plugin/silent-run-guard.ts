@@ -49,7 +49,7 @@ function createLifecycle() {
     if (!value || !Number.isFinite(minutes) || minutes <= 0) return;
     limitMs = minutes * 60_000;
     lastActivity = Date.now();
-    timer = setInterval(check, 5000);
+    timer = setInterval(check, Math.min(5000, limitMs));
     timer.unref();
   };
 
@@ -128,6 +128,11 @@ const plugin = {
       event: async ({ event }: { event: AnyEvent }) => {
         lifecycle.track(event);
       },
+      dispose: async () => {
+        lifecycle.cleanup();
+        if (activeServerLifecycle === lifecycle)
+          activeServerLifecycle = undefined;
+      },
     };
   },
   async setup(context: any) {
@@ -141,11 +146,9 @@ const plugin = {
       );
     }
     console.error(
-      `silent-run-guard: no usable event stream in setup context (${describeSetupContext(context)}); expected context.event.subscribe (v2) or context.client.event.subscribe (v1)`,
+      `silent-run-guard: setup context has no event stream (${describeSetupContext(context)}); using the server event hook`,
     );
-    throw new Error(
-      "silent-run-guard: no usable event stream in setup context",
-    );
+    return () => {};
   },
 };
 
