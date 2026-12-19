@@ -289,6 +289,11 @@ for (const [shape, makeContext] of [
   });
 }
 
+test("setup without an event stream leaves the server lifecycle available", async () => {
+  const plugin = await loadPlugin("setup-without-event-stream");
+  assert.equal(await plugin.setup({}), undefined);
+});
+
 test("keeps timer and activity state separate for concurrent lifecycles", async () => {
   const first = withTempDir("concurrent-first");
   const second = withTempDir("concurrent-second");

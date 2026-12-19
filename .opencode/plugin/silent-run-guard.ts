@@ -143,9 +143,7 @@ const plugin = {
     console.error(
       `silent-run-guard: no usable event stream in setup context (${describeSetupContext(context)}); expected context.event.subscribe (v2) or context.client.event.subscribe (v1)`,
     );
-    throw new Error(
-      "silent-run-guard: no usable event stream in setup context",
-    );
+    return undefined;
   },
 };
 
