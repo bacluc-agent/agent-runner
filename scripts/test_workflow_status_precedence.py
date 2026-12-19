@@ -1,0 +1,154 @@
+import os
+import subprocess
+from tempfile import TemporaryDirectory
+from pathlib import Path
+
+
+ROOT = Path(__file__).parents[1]
+OPENCODE_WORKFLOW = ROOT / ".github/workflows/opencode.yml"
+
+
+def _run_fragment(fragment, command_status, tee_status, command_output=""):
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        github_output = root / "github-output"
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        timeout = bin_dir / "timeout"
+        timeout.write_text(
+            "#!/usr/bin/env bash\nprintf '%s\\n' \"${FAKE_COMMAND_OUTPUT:-}\"\nexit \"$FAKE_COMMAND_STATUS\"\n"
+        )
+        timeout.chmod(0o755)
+        tee = bin_dir / "tee"
+        tee.write_text(
+            "#!/usr/bin/env bash\ncat > \"${!#}\"\nexit \"$FAKE_TEE_STATUS\"\n"
+        )
+        tee.chmod(0o755)
+        environment = dict(
+            os.environ,
+            PATH=f"{bin_dir}:{os.environ['PATH']}",
+            FAKE_COMMAND_STATUS=str(command_status),
+            FAKE_TEE_STATUS=str(tee_status),
+            FAKE_COMMAND_OUTPUT=command_output,
+            RUNNER_TEMP=str(root),
+            GITHUB_OUTPUT=str(github_output),
+        )
+        result = subprocess.run(
+            ["bash", "-Eeuo", "pipefail", "-c", fragment],
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        output_text = github_output.read_text() if github_output.exists() else ""
+        return result, output_text
+
+
+def test_model_discovery_status_precedes_tee_status_and_falls_back():
+    content = OPENCODE_WORKFLOW.read_text()
+    block = content[content.index("discovery_statuses=") : content.index("else\n            model_source='requested'", content.index("discovery_statuses="))]
+
+    command_failure = block.index("if ((discovery_status != 0)); then")
+    tee_failure = block.index("elif ((discovery_tee_status != 0)); then")
+    assert command_failure < tee_failure
+    assert block.index('model="$fallback_model"', command_failure) < tee_failure
+    assert "::warning::model discovery exceeded the %sm limit" in block
+    assert "::warning::model discovery log capture failed (tee exit %s)" in block
+
+
+def test_model_discovery_status_handling_executes_all_command_and_tee_combinations():
+    content = OPENCODE_WORKFLOW.read_text()
+    search_start = content.index("discovery_output=")
+    start = content.index("            set +e", search_start)
+    end = content.index("          else\n            model_source='requested'", start)
+    fragment = content[start:end]
+    setup = (
+        "configure_openai_model() { :; }\n"
+        "fallback_model=fallback/model\n"
+        "DISCOVERY_TIMEOUT=5\n"
+        "discovery_prompt=prompt\n"
+        "discovery_output=/tmp/discovery.out\n"
+        "stop_token=stop\n"
+        "available_models_file=/tmp/available-models.txt\n"
+        "printf '%s\\n' fallback/model discovered/model > \"$available_models_file\"\n"
+        "deny_re='^$'\n"
+    )
+    cases = [(0, 0, "discovered/model"), (124, 0, "fallback/model"), (7, 0, "fallback/model"), (0, 9, "fallback/model"), (124, 9, "fallback/model"), (7, 9, "fallback/model")]
+    for command_status, tee_status, expected_model in cases:
+        result, _ = _run_fragment(
+            setup + fragment + "printf 'model=%s\\n' \"$model\"\n",
+            command_status,
+            tee_status,
+            "CARRIERS: coordinator: discovered/model" if command_status == tee_status == 0 else "",
+        )
+        assert result.returncode == 0, result.stderr
+        assert f"model={expected_model}" in result.stdout
+        assert f"opencode={command_status} tee={tee_status}" in result.stdout
+
+
+def test_coordinator_status_handling_executes_all_command_and_tee_combinations():
+    content = OPENCODE_WORKFLOW.read_text()
+    search_start = content.index("id: coordinator")
+    start = content.index("          set +e", search_start)
+    end = content.index("\n\n      - name: Fatal guard", start)
+    fragment = content[start:end]
+    setup = (
+        "COORDINATOR_TIMEOUT=10\n"
+        "stop_token=stop\n"
+        "coordinator_session_title=coordinator\n"
+        "AGENT=coordinator\n"
+        "MODEL=model\n"
+        "PROMPT=prompt\n"
+    )
+    cases = [(0, 0, False, 0), (124, 0, True, 124), (7, 0, False, 7), (0, 9, False, 0), (124, 9, True, 124), (7, 9, False, 7)]
+    for command_status, tee_status, timed_out, expected_rc in cases:
+        result, outputs = _run_fragment(setup + fragment, command_status, tee_status)
+        assert result.returncode == expected_rc, result.stderr
+        assert f"opencode={command_status} tee={tee_status}" in result.stdout
+        assert f"coordinator_status={command_status}" in outputs.splitlines()
+        assert f"coordinator_tee_status={tee_status}" in outputs.splitlines()
+        assert ("failure_mode=timeout" in outputs.splitlines()) == timed_out
+
+
+def test_run_result_classifier_reports_reconciled_status_and_fatal_reason():
+    content = OPENCODE_WORKFLOW.read_text()
+    start = content.index("          # Determine status")
+    end = content.index("\n\n          # Check for an existing PR", start)
+    fragment = content[start:end]
+    cases = [
+        ("completed", "", "124", "✅ completed"),
+        ("completed-with-warning", "", "0", "⚠️ completed-with-warning (preserved durable work)"),
+        ("timeout", "", "124", "⚠️ timeout (coordinator exit 124)"),
+        ("external-shutdown", "", "143", "⚠️ external shutdown (coordinator exit 143)"),
+        ("genuine-failure", "", "7", "❌ failed (coordinator exit 7)"),
+        ("", "", "7", "❌ failed (coordinator exit 7)"),
+        ("completed", "auth", "0", "❌ fatal error: auth"),
+    ]
+    for reconciled_status, fatal_reason, coordinator_status, expected in cases:
+        result = subprocess.run(
+            [
+                "bash",
+                "-Eeuo",
+                "pipefail",
+                "-c",
+                fragment + '\nprintf "%s\\n" "$STATUS"\n',
+            ],
+            cwd=ROOT,
+            env=dict(
+                os.environ,
+                RECONCILED_STATUS=reconciled_status,
+                FATAL_REASON=fatal_reason,
+                COORDINATOR_STATUS=coordinator_status,
+            ),
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == expected
+
+
+def test_classifier_reads_reconcile_and_fatal_step_outputs():
+    content = OPENCODE_WORKFLOW.read_text()
+    block = content[content.index("- name: Post run-result comment"):]
+    assert "RECONCILED_STATUS: ${{ steps.reconcile.outputs.status || 'genuine-failure' }}" in block
+    assert "FATAL_REASON: ${{ steps.fatal-guard.outputs.fatal-reason }}" in block
