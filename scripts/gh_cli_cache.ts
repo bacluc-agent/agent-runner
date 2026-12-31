@@ -40,7 +40,11 @@ export const readSnapshot = async (
       Object.entries(snapshot).filter(([cacheKey]) => {
         try {
           const args = (JSON.parse(cacheKey) as { argv?: unknown }).argv;
-          return !Array.isArray(args) || !args.every((arg) => typeof arg === "string") || !cacheIssue(args);
+          return (
+            !Array.isArray(args) ||
+            !args.every((arg) => typeof arg === "string") ||
+            !cacheIssue(args)
+          );
         } catch {
           return true;
         }
@@ -349,13 +353,20 @@ const cacheIssue = (args: string[]): boolean => {
     apiResource?.[1] ??
       (repoIndex >= 0 ? args[repoIndex + 1] : process.env.ISSUE_REPOSITORY),
   );
-  if (repo !== "bacluc-agent/agent-todo") return false;
   const issue =
     apiResource?.[2] ??
     (args[0] === "issue" && args[1] === "view"
       ? args.slice(2).find((arg) => /^\d+$/.test(arg))
       : undefined);
-  return [process.env.GH_CACHE_ISSUE, "559"].includes(issue);
+  return (
+    (repo === "bacluc-agent/agent-todo" && issue === "559") ||
+    (!!process.env.GH_CACHE_ISSUE &&
+      issue === process.env.GH_CACHE_ISSUE &&
+      repo ===
+        normaliseRepo(
+          process.env.GH_CACHE_ISSUE_REPOSITORY ?? process.env.ISSUE_REPOSITORY,
+        ))
+  );
 };
 
 const fresh = (entry: CacheRecord | undefined): boolean =>

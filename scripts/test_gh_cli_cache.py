@@ -213,6 +213,32 @@ class GhCliCacheTest(unittest.TestCase):
         self.assertEqual(read_log(self.log), [argv])
         self.assertEqual(self.load_local_cache(), {})
 
+    def test_resolved_model_cache_issue_uses_configured_repository(self):
+        repo = "example/tasks"
+        argv = ["issue", "view", "42", "-R", repo, "--json", "body"]
+        key = cache_key(argv, repo)
+        self.snapshot_path().parent.mkdir(parents=True, exist_ok=True)
+        self.snapshot_path().write_text(json.dumps({
+            key: {
+                "stdout": "snapshot payload\n",
+                "returncode": 0,
+                "cached_at": "2099-01-01T00:00:00Z",
+                "ttl_seconds": 86400,
+            }
+        }), encoding="utf-8")
+        result = self.run_handle(
+            argv,
+            {json.dumps(argv): {"stdout": "live payload\n", "exit": 0}},
+            {
+                "ISSUE_REPOSITORY": repo,
+                "GH_CACHE_ISSUE": "42",
+                "GH_CACHE_ISSUE_REPOSITORY": repo,
+            },
+        )
+        self.assertEqual(result.stdout, "live payload\n")
+        self.assertEqual(read_log(self.log), [argv])
+        self.assertEqual(self.load_local_cache(), {})
+
     def test_backend_failure_serves_stale_snapshot_entry(self):
         argv = ["pr", "view", "12", "-R", "bacluc-agent-org/agent-runner", "--json", "title", "--jq", ".title"]
         behavior = {json.dumps(argv): [
