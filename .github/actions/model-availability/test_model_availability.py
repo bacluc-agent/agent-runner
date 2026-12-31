@@ -1027,6 +1027,7 @@ class TestResolveCacheIssue:
         monkeypatch.setattr(model_availability, "run_gh", fake_run_gh)
         assert model_availability.resolve_cache_issue() == "7"
         assert os.environ["GH_CACHE_ISSUE"] == "7"
+        assert os.environ["GH_CACHE_ISSUE_REPOSITORY"] == "bacluc-agent/agent-todo"
         assert calls == []
 
     def test_auto_detect_by_title(self, monkeypatch):
@@ -1042,6 +1043,7 @@ class TestResolveCacheIssue:
         monkeypatch.setattr(model_availability, "run_gh", fake_run_gh)
         assert model_availability.resolve_cache_issue() == "3"
         assert os.environ["GH_CACHE_ISSUE"] == "3"
+        assert os.environ["GH_CACHE_ISSUE_REPOSITORY"] == "bacluc-agent/agent-todo"
         assert calls == [
             (
                 "api",
@@ -1064,6 +1066,7 @@ class TestResolveCacheIssue:
         monkeypatch.setattr(model_availability, "run_gh", fake_run_gh)
         assert model_availability.resolve_cache_issue() == "3"
         assert os.environ["GH_CACHE_ISSUE"] == "3"
+        assert os.environ["GH_CACHE_ISSUE_REPOSITORY"] == "bacluc-agent/agent-todo"
         assert calls == [
             (
                 "api",
