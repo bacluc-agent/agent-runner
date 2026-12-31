@@ -117,6 +117,9 @@ def repo_flag() -> list[str]:
 def resolve_cache_issue() -> str | None:
     """Cache issue number: MODEL_AVAILABILITY_CACHE_ISSUE env, else auto-detect by title."""
     os.environ.pop("GH_CACHE_ISSUE", None)
+    os.environ["GH_CACHE_ISSUE_REPOSITORY"] = issue_repo() or os.environ.get(
+        "GITHUB_REPOSITORY", ""
+    )
     env_issue = os.environ.get("MODEL_AVAILABILITY_CACHE_ISSUE", "").strip()
     if env_issue:
         os.environ["GH_CACHE_ISSUE"] = env_issue

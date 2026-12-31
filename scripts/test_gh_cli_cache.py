@@ -162,7 +162,6 @@ class GhCliCacheTest(unittest.TestCase):
         self.assertIn("new\n", [entry["stdout"] for entry in self.load_local_cache().values()])
 
     def test_model_cache_issue_bypasses_restored_cache_and_is_not_persisted(self):
-        self.snapshot_path().parent.mkdir(parents=True)
         for issue, extra_env in (
             ("559", {}),
             ("579", {"GH_CACHE_ISSUE": "579"}),
@@ -185,12 +184,7 @@ class GhCliCacheTest(unittest.TestCase):
             )
             self.assertEqual(result.stdout, "live payload\n")
             self.assertEqual(read_log(self.log).count(argv), 1)
-            self.assertEqual(self.load_local_cache(), {key: {
-                "stdout": "snapshot payload\n",
-                "returncode": 0,
-                "cached_at": "2099-01-01T00:00:00Z",
-                "ttl_seconds": 86400,
-            }})
+            self.assertEqual(self.load_local_cache(), {})
 
     def test_neighboring_issue_remains_cacheable(self):
         argv = ["issue", "view", "560", "-R", "bacluc-agent/agent-todo", "--json", "body"]
@@ -202,7 +196,6 @@ class GhCliCacheTest(unittest.TestCase):
     def test_model_task_cluster_api_read_bypasses_snapshot(self):
         argv = ["api", "repos/bacluc-agent/agent-todo/issues/559", "--jq", ".body"]
         key = cache_key(argv)
-        self.snapshot_path().parent.mkdir(parents=True)
         self.snapshot_path().parent.mkdir(parents=True, exist_ok=True)
         self.snapshot_path().write_text(json.dumps({
             key: {
@@ -218,7 +211,7 @@ class GhCliCacheTest(unittest.TestCase):
         )
         self.assertEqual(result.stdout, "live payload\n")
         self.assertEqual(read_log(self.log), [argv])
-        self.assertEqual(self.load_local_cache()[key]["stdout"], "snapshot payload\n")
+        self.assertEqual(self.load_local_cache(), {})
 
     def test_backend_failure_serves_stale_snapshot_entry(self):
         argv = ["pr", "view", "12", "-R", "bacluc-agent-org/agent-runner", "--json", "title", "--jq", ".title"]

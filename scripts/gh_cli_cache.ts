@@ -33,9 +33,19 @@ export const readSnapshot = async (
     const value: unknown = JSON.parse(await readFile(path, "utf8"));
     if (value === null || typeof value !== "object" || Array.isArray(value))
       return {};
-    return Object.fromEntries(
+    const snapshot = Object.fromEntries(
       Object.entries(value).filter(([, entry]) => validRecord(entry)),
     ) as Record<string, CacheRecord>;
+    return Object.fromEntries(
+      Object.entries(snapshot).filter(([cacheKey]) => {
+        try {
+          const args = (JSON.parse(cacheKey) as { argv?: unknown }).argv;
+          return !Array.isArray(args) || !args.every((arg) => typeof arg === "string") || !cacheIssue(args);
+        } catch {
+          return true;
+        }
+      }),
+    );
   } catch {
     return {};
   }
@@ -515,9 +525,12 @@ export const handle = async (
     (!cacheable(args) && !change)
   )
     return undefined;
-  if (!change && cacheIssue(args)) return run(backend, args);
   const repo = normaliseRepo(process.env.ISSUE_REPOSITORY);
   const stored = await readSnapshot();
+  if (!change && cacheIssue(args)) {
+    await writeSnapshot(stored).catch(() => undefined);
+    return run(backend, args);
+  }
   if (change) {
     const result = await run(backend, args);
     if (!result.status) {
