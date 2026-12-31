@@ -164,7 +164,13 @@ class GhCliCacheTest(unittest.TestCase):
     def test_model_cache_issue_bypasses_restored_cache_and_is_not_persisted(self):
         for issue, extra_env in (
             ("559", {}),
-            ("579", {"GH_CACHE_ISSUE": "579"}),
+            (
+                "579",
+                {
+                    "GH_CACHE_ISSUE": "579",
+                    "GH_CACHE_ISSUE_REPOSITORY": "bacluc-agent/agent-todo",
+                },
+            ),
         ):
             argv = ["issue", "view", issue, "-R", "bacluc-agent/agent-todo", "--json", "body"]
             key = cache_key(argv)
