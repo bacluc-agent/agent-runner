@@ -327,6 +327,27 @@ const cacheable = (args: string[]): boolean => {
   );
 };
 
+const cacheIssue = (args: string[]): boolean => {
+  const repoIndex = args.findIndex((arg) => arg === "-R" || arg === "--repo");
+  const apiResource =
+    args[0] === "api"
+      ? endpoint(args.slice(1))?.match(
+          /^repos\/([^/]+\/[^/]+)\/issues\/(\d+)(?:\/|$)/i,
+        )
+      : undefined;
+  const repo = normaliseRepo(
+    apiResource?.[1] ??
+      (repoIndex >= 0 ? args[repoIndex + 1] : process.env.ISSUE_REPOSITORY),
+  );
+  if (repo !== "bacluc-agent/agent-todo") return false;
+  const issue =
+    apiResource?.[2] ??
+    (args[0] === "issue" && args[1] === "view"
+      ? args.slice(2).find((arg) => /^\d+$/.test(arg))
+      : undefined);
+  return [process.env.GH_CACHE_ISSUE, "559"].includes(issue);
+};
+
 const fresh = (entry: CacheRecord | undefined): boolean =>
   !!entry &&
   validRecord(entry) &&
@@ -494,6 +515,7 @@ export const handle = async (
     (!cacheable(args) && !change)
   )
     return undefined;
+  if (!change && cacheIssue(args)) return run(backend, args);
   const repo = normaliseRepo(process.env.ISSUE_REPOSITORY);
   const stored = await readSnapshot();
   if (change) {

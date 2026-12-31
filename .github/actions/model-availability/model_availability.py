@@ -116,8 +116,10 @@ def repo_flag() -> list[str]:
 
 def resolve_cache_issue() -> str | None:
     """Cache issue number: MODEL_AVAILABILITY_CACHE_ISSUE env, else auto-detect by title."""
+    os.environ.pop("GH_CACHE_ISSUE", None)
     env_issue = os.environ.get("MODEL_AVAILABILITY_CACHE_ISSUE", "").strip()
     if env_issue:
+        os.environ["GH_CACHE_ISSUE"] = env_issue
         return env_issue
     repo = issue_repo()
     if not repo:
@@ -126,6 +128,8 @@ def resolve_cache_issue() -> str | None:
     try:
         query = f"search/issues?q=repo:{repo}+is:issue+in:title+%22{CACHE_ISSUE_TITLE.replace(' ', '+')}%22"
         number = run_gh("api", query, "--jq", ".items[0].number // empty").strip()
+        if number:
+            os.environ["GH_CACHE_ISSUE"] = number
         return number or None
     except Exception as e:
         print(f"warning: failed to auto-detect the cache issue: {e}", file=sys.stderr)

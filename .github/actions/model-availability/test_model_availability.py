@@ -1017,6 +1017,7 @@ class TestAvailableModels:
 class TestResolveCacheIssue:
     def test_env_var_wins(self, monkeypatch):
         monkeypatch.setenv("MODEL_AVAILABILITY_CACHE_ISSUE", "7")
+        monkeypatch.delenv("GH_CACHE_ISSUE", raising=False)
         monkeypatch.setenv("ISSUE_REPOSITORY", "bacluc-agent/agent-todo")
         calls = []
 
@@ -1025,10 +1026,12 @@ class TestResolveCacheIssue:
 
         monkeypatch.setattr(model_availability, "run_gh", fake_run_gh)
         assert model_availability.resolve_cache_issue() == "7"
+        assert os.environ["GH_CACHE_ISSUE"] == "7"
         assert calls == []
 
     def test_auto_detect_by_title(self, monkeypatch):
         monkeypatch.delenv("MODEL_AVAILABILITY_CACHE_ISSUE", raising=False)
+        monkeypatch.delenv("GH_CACHE_ISSUE", raising=False)
         monkeypatch.setenv("ISSUE_REPOSITORY", "bacluc-agent/agent-todo")
         calls = []
 
@@ -1038,6 +1041,7 @@ class TestResolveCacheIssue:
 
         monkeypatch.setattr(model_availability, "run_gh", fake_run_gh)
         assert model_availability.resolve_cache_issue() == "3"
+        assert os.environ["GH_CACHE_ISSUE"] == "3"
         assert calls == [
             (
                 "api",
@@ -1049,6 +1053,7 @@ class TestResolveCacheIssue:
 
     def test_auto_detect_when_env_empty_string(self, monkeypatch):
         monkeypatch.setenv("MODEL_AVAILABILITY_CACHE_ISSUE", "")
+        monkeypatch.delenv("GH_CACHE_ISSUE", raising=False)
         monkeypatch.setenv("ISSUE_REPOSITORY", "bacluc-agent/agent-todo")
         calls = []
 
@@ -1058,6 +1063,7 @@ class TestResolveCacheIssue:
 
         monkeypatch.setattr(model_availability, "run_gh", fake_run_gh)
         assert model_availability.resolve_cache_issue() == "3"
+        assert os.environ["GH_CACHE_ISSUE"] == "3"
         assert calls == [
             (
                 "api",
